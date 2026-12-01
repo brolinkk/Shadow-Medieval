@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>SHADOW MEDIEVAL</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050709;color:#ddd;font-family:Georgia,serif;touch-action:none}
+#game{display:block;width:100vw;height:100vh;image-rendering:pixelated}
+#title{position:absolute;inset:0;background:linear-gradient(#050609aa,#050609dd),radial-gradient(ellipse at center,#273039,#050608 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+h1{font-size:clamp(30px,7vw,64px);letter-spacing:.12em;color:#d7d0bf;text-shadow:3px 3px #342c28,0 0 20px #a9a18b55;margin:0 12px 8px}
+.sub{font-size:11px;letter-spacing:.3em;color:#999080;margin-bottom:42px}
+#start{background:#17191a;border:1px solid #827967;color:#d6cfbd;padding:14px 34px;font:16px Georgia;letter-spacing:.16em}
+#hint{font:12px Arial;color:#8f928e;margin-top:20px;max-width:280px;line-height:1.5}
+#hud{position:absolute;inset:0;pointer-events:none;display:none}
+#objective{position:absolute;left:18px;top:calc(env(safe-area-inset-top) + 14px);font:12px Arial;letter-spacing:.12em;color:#ddd7c8;text-shadow:1px 2px #000}
+#ammo{position:absolute;right:18px;bottom:calc(env(safe-area-inset-bottom) + 20px);font:14px Arial;color:#e1dac9;text-shadow:1px 2px #000}
+#msg{position:absolute;top:17%;width:100%;text-align:center;font:14px Arial;letter-spacing:.14em;color:#e5dfd1;text-shadow:1px 2px #000}
+#controls{position:absolute;inset:0;display:none;pointer-events:none}
+#stick{position:absolute;left:24px;bottom:calc(env(safe-area-inset-bottom) + 25px);width:118px;height:118px;border:1px solid #d7d0bf66;border-radius:50%;background:#15171966;pointer-events:auto}
+#nub{position:absolute;width:48px;height:48px;left:34px;top:34px;border-radius:50%;background:#bdb5a077;border:1px solid #ddd4c088}
+.btn{position:absolute;pointer-events:auto;border:1px solid #d7d0bf88;background:#17191a99;color:#eee6d6;border-radius:50%;width:58px;height:58px;font:10px Arial;letter-spacing:.04em}
+#fire{right:25px;bottom:calc(env(safe-area-inset-bottom) + 36px);width:70px;height:70px}
+#interact{right:104px;bottom:calc(env(safe-area-inset-bottom) + 100px)}
+#lamp{right:28px;bottom:calc(env(safe-area-inset-bottom) + 124px)}
+#run{left:145px;bottom:calc(env(safe-area-inset-bottom) + 32px);width:52px;height:52px}
+#lookzone{position:absolute;right:0;top:0;width:55%;height:70%;pointer-events:auto}
+@media(orientation:portrait){#title:after{content:"GIRE O IPHONE PARA JOGAR NA HORIZONTAL";position:absolute;bottom:12%;font:11px Arial;letter-spacing:.12em;color:#aaa}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="title"><h1>SHADOW MEDIEVAL</h1><div class="sub">A SURVIVAL HORROR EXPERIENCE</div><button id="start">NEW GAME</button><div id="hint">Protótipo jogável para iPhone<br>Gire o aparelho para a horizontal</div></div>
+<div id="hud"><div id="objective">FIND SHELTER</div><div id="msg"></div><div id="ammo">HANDGUN&nbsp; 18 / 18</div></div>
+<div id="controls">
+ <div id="lookzone"></div>
+ <div id="stick"><div id="nub"></div></div>
+ <button class="btn" id="fire">FIRE</button><button class="btn" id="interact">USE</button><button class="btn" id="lamp">LIGHT</button><button class="btn" id="run">RUN</button>
+</div>
+<script>
+(()=> {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=960,H=540,started=false,player={x:0,z:0,yaw:0},camYaw=0,ammo=18,enemyAlive=false,enemy={x:1.3,z:-10.5},inCabin=false,dead=false,flash=true,msg='',msgT=0,move={x:0,y:0},running=false,shootCooldown=0;
+function resize(){let d=Math.min(1.5,window.devicePixelRatio||1);canvas.width=Math.floor(innerWidth*d);canvas.height=Math.floor(innerHeight*d);W=canvas.width;H=canvas.height;ctx.imageSmoothingEnabled=false}
+window.addEventListener('resize',resize);resize();
+const trees=[];for(let i=0;i<70;i++){let x=((i*37)%41)-20,z=-((i*23)%55)-3;if(Math.abs(x)<3&&z>-22)continue;trees.push({x,z,s:.7+((i*7)%9)/10})}
+function say(t,sec=3){msg=t;msgT=sec*60;document.getElementById('msg').textContent=t}
+function project(x,y,z){let dx=x-player.x,dz=z-player.z, a=player.yaw,rx=dx*Math.cos(a)-dz*Math.sin(a),rz=dx*Math.sin(a)+dz*Math.cos(a);rz+=4.8;if(rz<.3)return null;let f=H*.9;return {x:W/2+rx*f/rz,y:H*.48-(y-1.5)*f/rz,scale:f/rz,z:rz}}
+function poly(points,color){ctx.fillStyle=color;ctx.beginPath();points.forEach((p,i)=>{if(!p)return;i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)});ctx.closePath();ctx.fill()}
+function rect3(x,y,z,w,h,color){let a=project(x-w/2,y,z),b=project(x+w/2,y,z),c=project(x+w/2,y+h,z),d=project(x-w/2,y+h,z);if(a&&b&&c&&d)poly([a,b,c,d],color)}
+function line3(x1,y1,z1,x2,y2,z2,color,width=1){let a=project(x1,y1,z1),b=project(x2,y2,z2);if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,width*(a.scale/80));ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+function draw(){
+ctx.fillStyle='#101820';ctx.fillRect(0,0,W,H);
+let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#111923');g.addColorStop(.55,'#26302d');g.addColorStop(1,'#090d0c');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+// fog and distant castle
+let castleZ=-38;
+rect3(0,0,castleZ,10,9,'#171b20');rect3(-5,1,-38,2.4,13,'#14191e');rect3(5,1,-38,2.4,12,'#14191e');
+for(let i=0;i<8;i++)rect3(-4.8+i*1.35,8.7,-38,.28,1.5,'#11161b');
+poly([{x:0,y:H*.35},{x:W,y:H*.35},{x:W,y:H*.64},{x:0,y:H*.64}],'#77807812');
+// ground path
+let p1=project(-2,0,-50),p2=project(2,0,-50),p3=project(2,0,3),p4=project(-2,0,3);if(p1&&p2&&p3&&p4)poly([p1,p2,p3,p4],'#292b25');
+trees.slice().sort((a,b)=>b.z-a.z).forEach(t=>{rect3(t.x,0,t.z,.48*t.s,3.1*t.s,'#211b17');let q=project(t.x,2.5*t.s,t.z);if(q){ctx.fillStyle='#17251d';let r=1.15*t.s*q.scale/65;ctx.fillRect(q.x-r,q.y-r,r*2,r*2)}});
+// cabin ahead on left
+rect3(-.7,0,-10,7.4,3.2,'#30251d');rect3(-.7,3.1,-10,8,.3,'#171513');rect3(-4.35,0,-10,.35,3.4,'#211a16');rect3(2.95,0,-10,.35,3.4,'#211a16');
+rect3(-.7,0,-13.8,7.5,3.2,'#241d19');
+if(!enemyAlive&&inCabin===false&&player.z<-6){/* no-op */}
+if(enemyAlive){let e=project(enemy.x,.9,enemy.z);if(e){let r=Math.max(5,e.scale*.45);ctx.fillStyle='#0a0909';ctx.fillRect(e.x-r*.45,e.y-r*.7,r*.9,r*1.5);ctx.fillStyle='#68645b';ctx.fillRect(e.x-r*.32,e.y-r*.6,r*.64,r*1.2);ctx.fillStyle='#a58e79';ctx.fillRect(e.x-r*.22,e.y-r*.42,r*.12,r*.08);ctx.fillRect(e.x+r*.1,e.y-r*.42,r*.12,r*.08)}}
+// rain
+ctx.strokeStyle='#aebbc055';ctx.lineWidth=1;for(let i=0;i<150;i++){let x=(i*97+performance.now()*.25)%W,y=(i*53+performance.now()*.7)%H;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-4,y+12);ctx.stroke()}
+// vignette
+let vg=ctx.createRadialGradient(W/2,H/2,H*.12,W/2,H/2,H*.72);vg.addColorStop(0,'#00000000');vg.addColorStop(1,'#000000aa');ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+if(flash){ctx.fillStyle='#dce6ff0a';ctx.fillRect(0,0,W,H)}
+}
+function update(){
+if(!started)return;
+let speed=running?.105:.065;
+let f=-move.y*speed,s=move.x*speed;
+player.x+=Math.sin(player.yaw)*f+Math.cos(player.yaw)*s;
+player.z+=-Math.cos(player.yaw)*f+Math.sin(player.yaw)*s;
+player.x=Math.max(-9,Math.min(9,player.x));player.z=Math.max(-42,Math.min(5,player.z));
+if(enemyAlive){let dx=player.x-enemy.x,dz=player.z-enemy.z,d=Math.hypot(dx,dz);if(d>1.25){enemy.x+=dx/d*.012;enemy.z+=dz/d*.012}}
+if(msgT>0){msgT--;if(msgT===0)document.getElementById('msg').textContent=''}
+if(shootCooldown>0)shootCooldown--;
+}
+function loop(){update();draw();requestAnimationFrame(loop)}loop();
+document.getElementById('start').onclick=()=>{started=true;document.getElementById('title').style.display='none';document.getElementById('hud').style.display='block';document.getElementById('controls').style.display='block';say('FIND SHELTER',4)};
+const stick=document.getElementById('stick'),nub=document.getElementById('nub');let stickId=null;
+stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(stickId);stickMove(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId)stickMove(e)});
+function stickMove(e){let r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,m=Math.min(42,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);nub.style.left=(34+Math.cos(a)*m)+'px';nub.style.top=(34+Math.sin(a)*m)+'px';move.x=Math.cos(a)*m/42;move.y=Math.sin(a)*m/42}
+function resetStick(){stickId=null;move.x=move.y=0;nub.style.left='34px';nub.style.top='34px'}
+stick.addEventListener('pointerup',resetStick);stick.addEventListener('pointercancel',resetStick);
+let look=document.getElementById('lookzone'),lastX=null;
+look.addEventListener('pointerdown',e=>{lastX=e.clientX;look.setPointerCapture(e.pointerId)});
+look.addEventListener('pointermove',e=>{if(lastX!==null){player.yaw+=(lastX-e.clientX)*.006;lastX=e.clientX}});
+look.addEventListener('pointerup',()=>lastX=null);look.addEventListener('pointercancel',()=>lastX=null);
+document.getElementById('run').onpointerdown=()=>running=true;document.getElementById('run').onpointerup=()=>running=false;
+document.getElementById('lamp').onclick=()=>{flash=!flash;say(flash?'FLASHLIGHT ON':'FLASHLIGHT OFF',1.2)};
+document.getElementById('interact').onclick=()=>{if(Math.hypot(player.x+.7,player.z+10)<6){inCabin=true;enemyAlive=true;enemy.x=1.4;enemy.z=-12;say('A SOUND COMES FROM THE NEXT ROOM...',4)}else if(player.z<-25){say('THE CASTLE GATE IS LOCKED',2)}else say('NOTHING TO INTERACT WITH',1.5)};
+document.getElementById('fire').onclick=()=>{if(shootCooldown>0)return;shootCooldown=25;if(ammo<=0){say('OUT OF AMMO',1.5);return}ammo--;document.getElementById('ammo').innerHTML='HANDGUN&nbsp; '+ammo+' / 18';if(enemyAlive&&Math.hypot(player.x-enemy.x,player.z-enemy.z)<9){enemyAlive=false;say('THE CREATURE IS DEAD. SILENCE.',4)}else say('BANG',.5)};
+})();
+</script>
+</body></html>
